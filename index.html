@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>留言板</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      background: #f5f7fb;
+      color: #1f2937;
+    }
+    .container {
+      max-width: 900px;
+      margin: 40px auto;
+      padding: 20px;
+    }
+    .card {
+      background: #fff;
+      border-radius: 16px;
+      padding: 24px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.08);
+    }
+    h1 { margin-top: 0; }
+    .form-group {
+      margin-bottom: 12px;
+    }
+    input, textarea {
+      width: 100%;
+      padding: 12px;
+      border: 1px solid #d1d5db;
+      border-radius: 10px;
+      font-size: 15px;
+    }
+    textarea {
+      min-height: 120px;
+      resize: vertical;
+    }
+    .actions {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin: 16px 0;
+    }
+    button {
+      border: none;
+      border-radius: 10px;
+      padding: 10px 16px;
+      cursor: pointer;
+      font-size: 14px;
+    }
+    .primary { background: #2563eb; color: #fff; }
+    .secondary { background: #e5e7eb; color: #111827; }
+    .danger { background: #ef4444; color: #fff; }
+    .tip {
+      min-height: 24px;
+      margin-bottom: 16px;
+      font-weight: 600;
+    }
+    .list {
+      display: grid;
+      gap: 12px;
+    }
+    .item {
+      border: 1px solid #e5e7eb;
+      border-radius: 12px;
+      padding: 16px;
+      background: #f9fafb;
+    }
+    .item-title {
+      font-weight: bold;
+      margin-bottom: 6px;
+    }
+    .item-meta {
+      font-size: 12px;
+      color: #6b7280;
+      margin-bottom: 10px;
+    }
+    .item-content {
+      white-space: pre-wrap;
+      margin-bottom: 12px;
+    }
+    .hidden {
+      display: none;
+    }
+    .edit-box {
+      margin-top: 20px;
+      padding: 16px;
+      border: 1px dashed #cbd5e1;
+      border-radius: 12px;
+      background: #f8fafc;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="card">
+      <h1>留言板</h1>
+
+      <div class="form-group">
+        <input id="nicknameInput" type="text" placeholder="请输入昵称" />
+      </div>
+
+      <div class="form-group">
+        <textarea id="contentInput" placeholder="请输入留言内容"></textarea>
+      </div>
+
+      <div class="actions">
+        <button id="submitBtn" class="primary">发布留言</button>
+        <button id="refreshBtn" class="secondary">刷新列表</button>
+      </div>
+
+      <div id="tip" class="tip"></div>
+
+      <div id="editBox" class="edit-box hidden">
+        <h3>修改留言</h3>
+        <div class="form-group">
+          <input id="editNicknameInput" type="text" placeholder="修改昵称" />
+        </div>
+        <div class="form-group">
+          <textarea id="editContentInput" placeholder="修改留言内容"></textarea>
+        </div>
+        <div class="actions">
+          <button id="saveEditBtn" class="primary">保存修改</button>
+          <button id="cancelEditBtn" class="secondary">取消</button>
+        </div>
+      </div>
+
+      <div id="list" class="list"></div>
+    </div>
+  </div>
+
+  <script>
+    const API_BASE = "https://message-board-backend.onrender.com";
+
+    const nicknameInput = document.getElementById("nicknameInput");
+    const contentInput = document.getElementById("contentInput");
+    const submitBtn = document.getElementById("submitBtn");
+    const refreshBtn = document.getElementById("refreshBtn");
+    const list = document.getElementById("list");
+    const tip = document.getElementById("tip");
+
+    const editBox = document.getElementById("editBox");
+    const editNicknameInput = document.getElementById("editNicknameInput");
+    const editContentInput = document.getElementById("editContentInput");
+    const saveEditBtn = document.getElementById("saveEditBtn");
+    const cancelEditBtn = document.getElementById("cancelEditBtn");
+
+    let editingId = null;
+
+    submitBtn.addEventListener("click", createMessage);
+    refreshBtn.addEventListener("click", loadMessages);
+    saveEditBtn.addEventListener("click", saveEdit);
+    cancelEditBtn.addEventListener("click", cancelEdit);
+
+    function showTip(text, isError = false) {
+      tip.textContent = text;
+      tip.style.color = isError ? "#dc2626" : "#059669";
+    }
+
+    function escapeHtml(value) {
+      return value
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#39;");
+    }
+
+    async function loadMessages() {
+      try {
+        const res = await fetch(`${API_BASE}/api/messages`);
+        const data = await res.json();
+
+        list.innerHTML = "";
+
+        if (!data.length) {
+          list.innerHTML = "<div>还没有留言</div>";
+          return;
+        }
+
+        data.forEach((item) => {
+          const div = document.createElement("div");
+          div.className = "item";
+          div.innerHTML = `
+            <div class="item-title">${escapeHtml(item.nickname)}</div>
+            <div class="item-meta">ID: ${item.id}</div>
+            <div class="item-content">${escapeHtml(item.content)}</div>
+            <div class="actions">
+              <button class="secondary" data-edit="${item.id}">修改</button>
+              <button class="danger" data-delete="${item.id}">删除</button>
+            </div>
+          `;
+          list.appendChild(div);
+        });
+
+        bindListEvents(data);
+      } catch (error) {
+        showTip("加载失败，请检查后端是否启动", true);
+      }
+    }
+
+    function bindListEvents(data) {
+      document.querySelectorAll("[data-delete]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const id = btn.dataset.delete;
+          await deleteMessage(id);
+        });
+      });
+
+      document.querySelectorAll("[data-edit]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const id = Number(btn.dataset.edit);
+          const item = data.find((row) => row.id === id);
+          startEdit(item);
+        });
+      });
+    }
+
+    async function createMessage() {
+      const nickname = nicknameInput.value.trim();
+      const content = contentInput.value.trim();
+
+      if (!nickname || !content) {
+        showTip("昵称和留言内容不能为空", true);
+        return;
+      }
+
+      try {
+        const res = await fetch(`${API_BASE}/api/messages`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({ nickname, content })
+        });
+
+        const data = await res.json();
+
+        if (!res.ok) {
+          showTip(data.message || "发布失败", true);
+          return;
+        }
+
+        nicknameInput.value = "";
+        contentInput.value = "";
+        showTip("发布成功");
+        loadMessages();
+      } catch (error) {
+        showTip("发布失败，请检查接口地址", true);
+      }
+    }
+
+    function startEdit(item) {
+      editingId = item.id;
+      editNicknameInput.value = item.nickname;
+      editContentInput.value = item.content;
+      editBox.classList.remove("hidden");
+    }
+
+    async function saveEdit() {
+      const nickname = editNicknameInput.value.trim();
+      const content = editContentInput.value.trim();
+
+      if (!nickname || !content) {
+        showTip("修改内容不能为空", true);
+        return;
+      }
+
+      try {
+        const res = await fetch(`${API_BASE}/api/messages/${editingId}`, {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({ nickname, content })
+        });
+
+        const data = await res.json();
+
+        if (!res.ok) {
+          showTip(data.message || "修改失败", true);
+          return;
+        }
+
+        showTip("修改成功");
+        cancelEdit();
+        loadMessages();
+      } catch (error) {
+        showTip("修改请求失败", true);
+      }
+    }
+
+    async function deleteMessage(id) {
+      const ok = confirm("确定删除这条留言吗？");
+      if (!ok) return;
+
+      try {
+        const res = await fetch(`${API_BASE}/api/messages/${id}`, {
+          method: "DELETE"
+        });
+
+        const data = await res.json();
+
+        if (!res.ok) {
+          showTip(data.message || "删除失败", true);
+          return;
+        }
+
+        showTip("删除成功");
+        loadMessages();
+      } catch (error) {
+        showTip("删除请求失败", true);
+      }
+    }
+
+    function cancelEdit() {
+      editingId = null;
+      editNicknameInput.value = "";
+      editContentInput.value = "";
+      editBox.classList.add("hidden");
+    }
+
+    loadMessages();
+  </script>
+</body>
+</html>
